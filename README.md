@@ -165,6 +165,8 @@ docker compose -f compose.yaml -f compose.staging.yaml --profile staging down
 
 Este perfil ainda usa SQL Server Developer. Por padrão, as mensagens são capturadas pelo Mailpit no próprio host; para receber mensagens fora do staging, configure um relay SMTP com `TASKPILOT_SMTP_HOST`, `TASKPILOT_SMTP_PORT`, `TASKPILOT_SMTP_USERNAME`, `TASKPILOT_SMTP_PASSWORD` e `TASKPILOT_SMTP_USE_SSL`. O painel do Mailpit fica restrito ao loopback da VPS. O perfil é somente para staging protegido com dados fictícios, não para produção nem para dados pessoais/reais. Antes de liberar acesso público, ainda são necessários armazenamento/licenciamento de banco apropriado, backups testados e controles operacionais.
 
+Para testar o staging localmente sem publicar portas, execute `.\docker\tests\Test-StagingHttps.ps1` no PowerShell com Docker disponível. O teste cria um projeto, banco, rede e certificados temporários; verifica a cadeia TLS e o hostname com uma CA local, o redirecionamento, o proxy, o bloqueio por IP e o fluxo de navegador. A CA é confiada somente no container de teste, não na máquina. O teste usa limites de autenticação elevados e não valida emissão ou renovação de certificados públicos via ACME.
+
 As imagens do frontend e do Caddy atualizam os pacotes Alpine durante a construção e fixam o npm usado na etapa Node; essa versão do npm também precisa de atualização periódica. Para incorporar novas correções, reconstrua com imagens-base atualizadas e sem reutilizar o cache: `docker compose -f compose.yaml -f compose.staging.yaml --profile frontend --profile staging build --pull --no-cache frontend caddy`. Execute `up -d` com os mesmos arquivos e perfis para recriar os serviços. Isso não atualiza automaticamente as imagens de serviços externos, como o Mailpit, nem substitui a análise periódica de vulnerabilidades.
 
 ## 💻Interface web
@@ -370,7 +372,7 @@ Sem essa variável, os testes de integração são marcados como inconclusivos. 
 
 O GitHub Actions executa o CI em cada push e pull request, ou manualmente pela aba Actions. O fluxo verifica, testa e compila a interface, compila a solução, executa os testes unitários .NET e Python, e testa a API, a recuperação local, o cliente Python, a confirmação de e-mail via Mailpit e o fluxo ponta a ponta no Chromium contra SQL Server em containers. Uma etapa separada verifica as migrações e o backup/restauração em bancos temporários. Os testes de integração precisam executar e passar, sem serem ignorados.
 
-Os ambientes de teste usam projetos e volumes Docker isolados, removidos ao final; a senha do banco, a chave JWT e as credenciais do cliente de teste são geradas para cada execução. O CI não faz deploy.
+Os ambientes de teste usam projetos e volumes Docker isolados, removidos ao final; a senha do banco, a chave JWT e as credenciais do cliente de teste são geradas para cada execução. O teste HTTPS de staging também é executado na CI. O CI não faz deploy.
 
 Um fluxo separado analisa as imagens da API, do frontend de desenvolvimento, do Caddy e do Mailpit em cada push e pull request, semanalmente e sob demanda. O Trivy exibe nos logs os alertas de severidade desconhecida, média, alta e crítica, sem falhar o fluxo apenas por encontrá-los; erros de construção ou análise continuam sinalizados. A base pública de vulnerabilidades é baixada antes da análise, que ocorre sem acesso à rede. Os resultados exigem avaliação de aplicabilidade e não substituem atualizações periódicas das imagens.
 
