@@ -17,6 +17,7 @@
 - [Testes automatizados](#testes-automatizados)
   - [Testes ponta a ponta](#testes-ponta-a-ponta)
 - [Autenticação](#autenticação)
+- [Backup e restauração](#backup-e-restauração)
 - [Migrações do banco](#migrações-do-banco)
 - [Cliente Python opcional](#cliente-python-opcional)
 - [Desenvolvimento e testes .NET](#desenvolvimento-e-testes-net)
@@ -214,7 +215,7 @@ docker compose --profile observability down
 
 ## 🧪Testes automatizados
 
-O projeto inclui testes unitários para .NET, Python e interface, testes de integração contra SQL Server, testes de migração e testes ponta a ponta com Playwright. As instruções de execução estão nas seções [Testes ponta a ponta](#testes-ponta-a-ponta), [Migrações do banco](#migrações-do-banco) e [Desenvolvimento e testes .NET](#desenvolvimento-e-testes-net). O [CI](#integração-contínua) executa esses fluxos em ambientes isolados.
+O projeto inclui testes unitários para .NET, Python e interface, testes de integração contra SQL Server, testes de migração, de backup e restauração e testes ponta a ponta com Playwright. As instruções de execução estão nas seções [Testes ponta a ponta](#testes-ponta-a-ponta), [Backup e restauração](#backup-e-restauração), [Migrações do banco](#migrações-do-banco) e [Desenvolvimento e testes .NET](#desenvolvimento-e-testes-net). O [CI](#integração-contínua) executa esses fluxos em ambientes isolados.
 
 Para executar os testes unitários do cliente Python, no diretório `src\taskpilot_client`:
 
@@ -260,6 +261,47 @@ docker compose run --rm --no-deps api reset-password 1
 ```
 
 Substitua `1` pelo ID desejado. A senha não aparece na digitação; contas inativas não são alteradas. Não passe senhas como argumentos nem compartilhe tokens. A recuperação de contas reais exige um processo administrativo confiável e não deve ser exposta a clientes.
+
+## 💾Backup e restauração
+
+Os scripts PowerShell criam um backup completo `COPY_ONLY` do banco `TaskPilotDB` do Compose e restauram uma cópia em um projeto Docker **novo e isolado**. Não substituem um banco existente. São destinados ao SQL Server em container deste projeto; use somente backups confiáveis feitos nesse ambiente e uma versão compatível do SQL Server.
+
+Com o banco de origem em execução, na raiz do repositório, use um diretório existente **fora do repositório e do volume Docker**, e escolha um nome que ainda não exista:
+
+```powershell
+.\docker\Backup-Database.ps1 -Destination "C:\TaskPilotBackups\taskpilot-2026-11-30.bak"
+```
+
+O script usa o projeto Compose selecionado normalmente (incluindo `COMPOSE_PROJECT_NAME`, se definido), recusa sobrescrever o arquivo de destino e verifica o backup no SQL Server com checksum. Após a cópia, compara o SHA-256 do arquivo com o original no container. Um arquivo temporário também é criado no diretório temporário do sistema e removido ao final. Faça cópias adicionais em armazenamento separado e teste a restauração periodicamente: um volume persistente ou uma verificação de arquivo não substituem uma restauração testada.
+
+**Proteja os backups:** eles contêm dados de usuários e hashes de senhas; não são criptografados por estes scripts. Restrinja as permissões dos diretórios de destino e temporário, use armazenamento criptografado quando necessário e nunca compartilhe ou versione os arquivos. O Git e o contexto de build Docker ignoram arquivos `.bak`, mas isso não protege outras cópias nem substitui controles de acesso.
+
+Para testar ou recuperar o backup, defina no `.env` uma senha SQL válida para o novo container e escolha um nome de projeto ainda não usado, com o prefixo `taskpilot-restore-`:
+
+```powershell
+.\docker\Restore-Database.ps1 -BackupPath "C:\TaskPilotBackups\taskpilot-2026-11-30.bak" -ProjectName "taskpilot-restore-exemplo"
+```
+
+O script recusa projetos com recursos existentes, inicia somente um novo container de banco, verifica o arquivo e restaura `TaskPilotDB` sem usar `REPLACE`. A cópia não altera o projeto de origem. Se falhar após criar o projeto, ele é mantido para inspeção; confira `docker compose -p taskpilot-restore-exemplo logs db` e não execute novamente com o mesmo nome. Não execute restaurações concorrentes com o mesmo nome.
+
+Para usar a cópia restaurada com API e interface, ajuste as portas caso o ambiente original esteja ativo e inicie o **mesmo projeto**. O inicializador verificará as migrações antes de iniciar a API:
+
+```powershell
+$env:TASKPILOT_API_PORT = "8081"
+$env:TASKPILOT_FRONTEND_PORT = "5174"
+$env:TASKPILOT_MAILPIT_PORT = "8026"
+$env:TASKPILOT_MAILPIT_SMTP_PORT = "1026"
+$env:TASKPILOT_EMAIL_VERIFICATION_BASE_URL = "http://localhost:5174/verify-email"
+docker compose -p taskpilot-restore-exemplo --profile frontend up --build -d
+```
+
+Abra http://localhost:5174 e valide os dados esperados. As credenciais das contas são as do momento do backup. Ao terminar, `docker compose -p taskpilot-restore-exemplo --profile frontend down` para os serviços sem apagar o volume. Remova as variáveis de ambiente temporárias quando não forem mais necessárias. Não remova o volume até confirmar que os dados podem ser descartados.
+
+O teste automatizado cria bancos e volumes temporários, valida a recuperação de dados e histórico de migrações, testa recusas de sobrescrita e backup inválido, e remove os recursos de teste:
+
+```powershell
+.\docker\tests\Test-DatabaseBackup.ps1
+```
 
 ## 🗃Migrações do banco
 
@@ -313,7 +355,7 @@ Sem essa variável, os testes de integração são marcados como inconclusivos. 
 
 ## 🔁Integração contínua
 
-O GitHub Actions executa o CI em cada push e pull request, ou manualmente pela aba Actions. O fluxo verifica, testa e compila a interface, compila a solução, executa os testes unitários .NET e Python, e testa a API, a recuperação local, o cliente Python, a confirmação de e-mail via Mailpit e o fluxo ponta a ponta no Chromium contra SQL Server em containers. Uma etapa separada verifica as migrações em um banco temporário. Os testes de integração precisam executar e passar, sem serem ignorados.
+O GitHub Actions executa o CI em cada push e pull request, ou manualmente pela aba Actions. O fluxo verifica, testa e compila a interface, compila a solução, executa os testes unitários .NET e Python, e testa a API, a recuperação local, o cliente Python, a confirmação de e-mail via Mailpit e o fluxo ponta a ponta no Chromium contra SQL Server em containers. Uma etapa separada verifica as migrações e o backup/restauração em bancos temporários. Os testes de integração precisam executar e passar, sem serem ignorados.
 
 Os ambientes de teste usam projetos e volumes Docker isolados, removidos ao final; a senha do banco, a chave JWT e as credenciais do cliente de teste são geradas para cada execução. O CI não faz deploy.
 
@@ -330,5 +372,5 @@ Os ambientes de teste usam projetos e volumes Docker isolados, removidos ao fina
 
 Ideias para evolução do projeto:
 
-1. **Segurança e produção:** o perfil de staging fornece HTTPS com Caddy e restrição por CIDR; a API confia somente no IP configurado do proxy e exige confirmação de e-mail. Antes de produção, ainda são necessários banco com licença/configuração adequada, backups testados, configuração SMTP real e controles operacionais.
+1. **Segurança e produção:** o perfil de staging fornece HTTPS com Caddy e restrição por CIDR; a API confia somente no IP configurado do proxy e exige confirmação de e-mail. Antes de produção, ainda são necessários banco com licença/configuração adequada, política de backups externos e restaurações periódicas, configuração SMTP real e controles operacionais.
 2. **Observabilidade em produção:** escolher um destino OTLP com retenção, alertas e controles de acesso adequados; o dashboard local desta etapa não é uma solução de monitoramento de produção.

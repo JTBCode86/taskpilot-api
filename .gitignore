@@ -23,5 +23,6 @@ TestResults.xml
 
 # Local development secrets
 .env
+*.[bB][aA][kK]
 __pycache__/
 *.pyc
