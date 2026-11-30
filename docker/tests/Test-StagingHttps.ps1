@@ -50,9 +50,9 @@ try {
         throw "Unexpected Docker subnet: $subnet"
     }
     $prefix = "$($Matches[1]).$($Matches[2]).$($Matches[3])"
-    $env:TASKPILOT_CADDY_IP = "$prefix.2"
-    $allowedIp = "$prefix.10"
-    $blockedIp = "$prefix.11"
+    $env:TASKPILOT_CADDY_IP = "$prefix.240"
+    $allowedIp = "$prefix.241"
+    $blockedIp = "$prefix.242"
     $env:TASKPILOT_TEST_EDGE_NETWORK = $network
     $env:TASKPILOT_STAGING_ALLOWED_CIDR = "$allowedIp/32"
     $env:TASKPILOT_DOMAIN = 'taskpilot.local'

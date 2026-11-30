@@ -38,21 +38,33 @@ done
 if curl --noproxy '*' --silent --cacert /etc/ssl/certs/ca-certificates.crt "$url/" > /dev/null; then
   echo "Certificate unexpectedly trusted without the test CA." >&2
   exit 1
+else
+  result=$?
+  if [[ "$result" != 60 ]]; then
+    echo "Expected an untrusted certificate error, got curl exit $result." >&2
+    exit 1
+  fi
 fi
 if curl --noproxy '*' --silent --cacert "$ca" --resolve "wrong.taskpilot.local:443:$CADDY_IP" \
   https://wrong.taskpilot.local/ > /dev/null; then
   echo "Certificate unexpectedly accepted for the wrong hostname." >&2
   exit 1
-fi
-
-status=$(curl --noproxy '*' --silent --show-error -o /dev/null -w '%{http_code}' "http://$domain/")
-if [[ "$status" != 308 ]]; then
-  echo "Expected HTTP-to-HTTPS redirect, got $status" >&2
-  exit 1
+else
+  result=$?
+  if [[ "$result" != 60 ]]; then
+    echo "Expected a hostname verification error, got curl exit $result." >&2
+    exit 1
+  fi
 fi
 
 headers=$(mktemp)
 trap 'rm -f "$headers"' EXIT
+status=$(curl --noproxy '*' --silent --show-error -D "$headers" -o /dev/null -w '%{http_code}' "http://$domain/")
+if [[ "$status" != 308 ]] || ! grep -qi "^location: $url/" "$headers"; then
+  echo "Expected HTTP-to-HTTPS redirect, got $status" >&2
+  exit 1
+fi
+
 status=$(curl --noproxy '*' --silent --show-error --cacert "$ca" -D "$headers" \
   -o /dev/null -w '%{http_code}' "$url/api/v1/tasks/summary/1")
 if [[ "$status" != 401 ]] || ! grep -qi '^strict-transport-security: max-age=31536000' "$headers"; then
