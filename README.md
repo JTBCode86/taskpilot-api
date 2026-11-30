@@ -165,7 +165,7 @@ docker compose -f compose.yaml -f compose.staging.yaml --profile staging down
 
 Este perfil ainda usa SQL Server Developer. Por padrão, as mensagens são capturadas pelo Mailpit no próprio host; para receber mensagens fora do staging, configure um relay SMTP com `TASKPILOT_SMTP_HOST`, `TASKPILOT_SMTP_PORT`, `TASKPILOT_SMTP_USERNAME`, `TASKPILOT_SMTP_PASSWORD` e `TASKPILOT_SMTP_USE_SSL`. O painel do Mailpit fica restrito ao loopback da VPS. O perfil é somente para staging protegido com dados fictícios, não para produção nem para dados pessoais/reais. Antes de liberar acesso público, ainda são necessários armazenamento/licenciamento de banco apropriado, backups testados e controles operacionais.
 
-As imagens do frontend e do Caddy atualizam os pacotes Alpine durante a construção. Para incorporar novas correções, reconstrua com imagens-base atualizadas e sem reutilizar o cache: `docker compose -f compose.yaml -f compose.staging.yaml --profile frontend --profile staging build --pull --no-cache frontend caddy`. Execute `up -d` com os mesmos arquivos e perfis para recriar os serviços. Isso não atualiza automaticamente as imagens de serviços externos, como o Mailpit, nem substitui a análise periódica de vulnerabilidades.
+As imagens do frontend e do Caddy atualizam os pacotes Alpine durante a construção e fixam o npm usado na etapa Node; essa versão do npm também precisa de atualização periódica. Para incorporar novas correções, reconstrua com imagens-base atualizadas e sem reutilizar o cache: `docker compose -f compose.yaml -f compose.staging.yaml --profile frontend --profile staging build --pull --no-cache frontend caddy`. Execute `up -d` com os mesmos arquivos e perfis para recriar os serviços. Isso não atualiza automaticamente as imagens de serviços externos, como o Mailpit, nem substitui a análise periódica de vulnerabilidades.
 
 ## 💻Interface web
 
@@ -336,6 +336,17 @@ python main.py
 
 Por padrão o cliente acessa `http://localhost:8080`. Para outra instância, defina `TASKPILOT_API_URL` antes de executá-lo. Para HTTPS, o certificado deve ser confiável pelo ambiente Python. O exemplo faz login e cria e conclui uma tarefa da conta informada. Cadastre a conta primeiro, confirme-a pelo link recebido e defina `TASKPILOT_EMAIL` e `TASKPILOT_PASSWORD` no ambiente local. Remova essas variáveis após o uso e não versione credenciais.
 
+As dependências diretas ficam em `requirements.in`; `requirements.txt` fixa também as versões transitivas usadas pelo cliente e pela CI. Para atualizá-las, execute os comandos abaixo em ambientes virtuais separados com Python 3.9 e 3.10, no diretório do cliente:
+
+```powershell
+python -m pip install pip-tools==7.6.2
+pip-compile --upgrade --no-header --strip-extras --no-emit-index-url --no-emit-trusted-host --output-file requirements-resolvido.txt requirements.in
+```
+
+Compare os dois resultados e atualize `requirements.txt`, preservando os marcadores de versão quando houver diferenças; remova os arquivos temporários, execute os testes e verifique vulnerabilidades nas duas resoluções. O arquivo fixa versões, mas não inclui hashes dos pacotes.
+
+**Prefira Python 3.10 ou superior:** a resolução para Python 3.9 inclui versões de `requests` e `urllib3` com alertas conhecidos sem correção disponível para essa versão do Python. Use 3.9 apenas para compatibilidade em ambiente controlado e não com servidores não confiáveis.
+
 ## 🛠Desenvolvimento e testes .NET
 
 Para compilar ou executar testes fora dos containers, instale o SDK .NET 10:
@@ -362,6 +373,8 @@ O GitHub Actions executa o CI em cada push e pull request, ou manualmente pela a
 Os ambientes de teste usam projetos e volumes Docker isolados, removidos ao final; a senha do banco, a chave JWT e as credenciais do cliente de teste são geradas para cada execução. O CI não faz deploy.
 
 Um fluxo separado analisa as imagens da API, do frontend de desenvolvimento, do Caddy e do Mailpit em cada push e pull request, semanalmente e sob demanda. O Trivy exibe nos logs os alertas de severidade desconhecida, média, alta e crítica, sem falhar o fluxo apenas por encontrá-los; erros de construção ou análise continuam sinalizados. A base pública de vulnerabilidades é baixada antes da análise, que ocorre sem acesso à rede. Os resultados exigem avaliação de aplicabilidade e não substituem atualizações periódicas das imagens.
+
+Na análise de 30/11/2026, restaram 15 alertas altos no compilador TypeScript 7.0.2, ferramenta de desenvolvimento, e dois em bibliotecas Go do Caddy 2.11.9: [CVE-2026-116587](https://github.com/advisories/GHSA-mgcc-cww5-fp2q) e [CVE-2026-78661](https://pkg.go.dev/vuln/GO-2026-6860). A exploração nesta configuração não foi comprovada. Acompanhe atualizações estáveis dos fornecedores, reconstrua as imagens e reavalie os relatórios; não suprima os alertas apenas pela presença nesta lista.
 
 ## ⚖Trade-offs de arquitetura
 
