@@ -26,9 +26,9 @@ function Invoke-Initializer([bool] $ShouldFail = $false) {
     }
 }
 
-function Assert-Sql([string] $query) {
+function Assert-Sql([string] $query, [string] $database = 'TaskPilotDB') {
     & docker compose -p $project -f $composeFile exec -T -e "SQLCMDPASSWORD=$env:MSSQL_SA_PASSWORD" db `
-        /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -b -d TaskPilotDB -Q $query
+        /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -b -d $database -Q $query
     if ($LASTEXITCODE -ne 0) {
         throw "SQL assertion failed with exit code $LASTEXITCODE."
     }
@@ -69,6 +69,25 @@ try {
     Invoke-Initializer
     Assert-Sql "IF (SELECT COUNT(*) FROM dbo.TaskPilotSchemaVersion) <> 3 OR (SELECT COUNT(*) FROM dbo.MigrationTest) <> 1 OR NOT EXISTS (SELECT 1 FROM dbo.Tasks WHERE Title = N'legacy task') THROW 52001, 'Upgrade or repeat failed', 1;"
     Assert-Sql "IF EXISTS (SELECT 1 FROM dbo.TaskPilotSchemaVersion WHERE VersionNumber = 1 AND (ScriptName IS NOT NULL OR Checksum IS NOT NULL OR AppliedAtUtc IS NOT NULL)) OR EXISTS (SELECT 1 FROM dbo.TaskPilotSchemaVersion WHERE VersionNumber > 1 AND (ScriptName IS NULL OR Checksum IS NULL OR AppliedAtUtc IS NULL)) THROW 52010, 'Migration metadata is invalid', 1;"
+
+    Assert-Sql "ALTER DATABASE TaskPilotDB SET OFFLINE WITH ROLLBACK IMMEDIATE;" 'master'
+    $id = & docker compose -p $project -f $composeFile run -d --no-deps -v "${fixture}:/scripts:ro" db-init
+    if ($LASTEXITCODE -ne 0 -or -not $id) { throw 'Could not start initializer with database offline.' }
+    $id = $id.Trim()
+    $containers += $id
+    Start-Sleep -Seconds 5
+    $running = & docker inspect --format '{{.State.Running}}' $id
+    if ($LASTEXITCODE -ne 0 -or $running.Trim() -ne 'true') {
+        & docker logs $id
+        throw 'Initializer did not wait for the existing database to come online.'
+    }
+    Assert-Sql "ALTER DATABASE TaskPilotDB SET ONLINE;" 'master'
+    $exitCode = & docker wait $id
+    if ($LASTEXITCODE -ne 0 -or $exitCode.Trim() -ne '0') {
+        & docker logs $id
+        throw 'Initializer failed after the existing database came online.'
+    }
+    Assert-Sql "IF NOT EXISTS (SELECT 1 FROM dbo.Tasks WHERE Title = N'legacy task') THROW 52011, 'Existing data missing after database recovery', 1;"
 
     Write-Migration '0004_test.sql' "INSERT INTO dbo.MigrationTest (Id) VALUES (2);`nTHROW 52002, 'Intentional test failure', 1;"
     Invoke-Initializer $true

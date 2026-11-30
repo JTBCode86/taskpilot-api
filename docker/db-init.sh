@@ -3,11 +3,12 @@ set -euo pipefail
 
 sqlcmd=/opt/mssql-tools18/bin/sqlcmd
 for attempt in $(seq 1 60); do
-    if "$sqlcmd" -S db -U sa -C -l 2 -b -Q "SELECT 1" > /dev/null 2>&1; then
+    if "$sqlcmd" -S db -U sa -C -l 2 -b -Q \
+        "IF DB_ID(N'TaskPilotDB') IS NOT NULL EXEC(N'USE [TaskPilotDB]; SELECT 1;') ELSE SELECT 1;" > /dev/null 2>&1; then
         break
     fi
     if [ "$attempt" -eq 60 ]; then
-        echo "SQL Server did not become ready; check the database logs and credentials." >&2
+        echo "SQL Server or TaskPilotDB did not become ready; check the database logs and credentials." >&2
         exit 1
     fi
     sleep 2
