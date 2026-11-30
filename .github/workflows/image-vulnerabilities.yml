@@ -1,0 +1,63 @@
+name: Image vulnerabilities
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 6 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  scan-images:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TRIVY_IMAGE: aquasec/trivy@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb # Trivy 0.76.2
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and fetch images
+        run: |
+          docker build --pull -t taskpilot-scan-api:ci .
+          docker build --pull -t taskpilot-scan-frontend:ci src/taskpilot_frontend
+          docker build --pull -f Dockerfile.caddy -t taskpilot-scan-caddy:ci .
+          docker pull axllent/mailpit:latest
+      - name: Download vulnerability database
+        run: |
+          mkdir -p "$RUNNER_TEMP/trivy-cache"
+          docker pull "$TRIVY_IMAGE"
+          for attempt in 1 2 3; do
+            repository=mirror.gcr.io/aquasec/trivy-db:2
+            if [ "$attempt" -eq 2 ]; then
+              repository=ghcr.io/aquasecurity/trivy-db:2
+            fi
+            if docker run --rm \
+              --mount "type=bind,source=$RUNNER_TEMP/trivy-cache,target=/root/.cache" \
+              "$TRIVY_IMAGE" image --download-db-only --no-progress \
+              --db-repository "$repository" --disable-telemetry --skip-version-check; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "Could not download the vulnerability database after three attempts." >&2
+              exit 1
+            fi
+            echo "Database download failed; retrying." >&2
+            sleep 10
+          done
+      - name: Scan images offline
+        run: |
+          for image in taskpilot-scan-api:ci taskpilot-scan-frontend:ci taskpilot-scan-caddy:ci axllent/mailpit:latest; do
+            echo "::group::Vulnerability report for $image"
+            docker save -o "$RUNNER_TEMP/image.tar" "$image"
+            docker run --rm --network none \
+              --mount "type=bind,source=$RUNNER_TEMP/trivy-cache,target=/root/.cache" \
+              --mount "type=bind,source=$RUNNER_TEMP/image.tar,target=/image.tar,readonly" \
+              "$TRIVY_IMAGE" image --input /image.tar \
+              --offline-scan --skip-db-update --skip-java-db-update \
+              --scanners vuln --severity UNKNOWN,MEDIUM,HIGH,CRITICAL \
+              --exit-code 0 --no-progress --disable-telemetry --skip-version-check
+            rm "$RUNNER_TEMP/image.tar"
+            echo "::endgroup::"
+          done
