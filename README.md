@@ -130,6 +130,7 @@ O serviço `db-init` aguarda o banco, inicializa a versão 1 em bancos vazios e 
 
 O Compose publica a API e a caixa de entrada do Mailpit apenas na interface local e não publica a porta do banco. O Mailpit captura as mensagens sem enviá-las à internet; abra http://localhost:8025 para consultar o link de confirmação. O volume `sql_data` mantém os dados entre reinicializações e `docker compose down`. A senha configurada na criação do volume continua sendo a senha do SQL Server; alterá-la em `.env` não muda a senha existente.
 Se a porta 8080 estiver em uso, adicione `TASKPILOT_API_PORT=8081` ao `.env` e ajuste as URLs e `TASKPILOT_API_URL` do cliente.
+Se o Mailpit não iniciar porque uma porta está ocupada, defina `TASKPILOT_MAILPIT_PORT` e/ou `TASKPILOT_MAILPIT_SMTP_PORT` no `.env` e ajuste a URL da caixa de entrada. O SMTP entre containers continua usando a porta interna 1025.
 
 ```powershell
 docker compose down
@@ -269,6 +270,8 @@ Substitua `1` pelo ID desejado. A senha não aparece na digitação; contas inat
 ## 💾Backup e restauração
 
 Os scripts PowerShell criam um backup completo `COPY_ONLY` do banco `TaskPilotDB` do Compose e restauram uma cópia em um projeto Docker **novo e isolado**. Não substituem um banco existente. São destinados ao SQL Server em container deste projeto; use somente backups confiáveis feitos nesse ambiente e uma versão compatível do SQL Server.
+
+No Windows, a política de execução pode impedir os scripts `.ps1`. Consulte `Get-ExecutionPolicy -List` e, se necessário, o administrador da máquina; não é necessário alterar a política para iniciar os containers. Os testes de backup e restauração também são executados na CI em Linux.
 
 Com o banco de origem em execução, na raiz do repositório, use um diretório existente **fora do repositório e do volume Docker**, e escolha um nome que ainda não exista:
 
