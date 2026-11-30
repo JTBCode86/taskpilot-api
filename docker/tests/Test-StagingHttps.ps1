@@ -82,7 +82,7 @@ try {
     foreach ($client in @(@('allowed', $allowedIp), @('blocked', $blockedIp))) {
         & docker run --rm --network $network --ip $client[1] `
             --mount "type=bind,source=$fixture,target=/test-ca,readonly" `
-            -e "ALLOWED_IP=$allowedIp" -e "CADDY_IP=$env:TASKPILOT_CADDY_IP" `
+            -e "ALLOWED_IP=$allowedIp" `
             $runner bash /staging-client.sh $client[0]
         if ($LASTEXITCODE -ne 0) { throw "Staging $($client[0]) client test failed." }
     }
