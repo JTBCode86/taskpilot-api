@@ -202,3 +202,6 @@ jobs:
       - name: Test database migrations
         shell: pwsh
         run: ./docker/tests/Test-DatabaseMigrations.ps1
+      - name: Test database backup and restore
+        shell: pwsh
+        run: ./docker/tests/Test-DatabaseBackup.ps1

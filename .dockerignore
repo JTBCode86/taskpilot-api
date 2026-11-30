@@ -1,6 +1,7 @@
 .git
 .env
 **/.env*
+**/*.[bB][aA][kK]
 **/bin
 **/obj
 **/__pycache__
