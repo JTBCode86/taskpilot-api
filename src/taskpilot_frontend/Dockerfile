@@ -1,4 +1,5 @@
 FROM node:22-alpine
+RUN apk upgrade --no-cache
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
