@@ -205,3 +205,12 @@ jobs:
       - name: Test database backup and restore
         shell: pwsh
         run: ./docker/tests/Test-DatabaseBackup.ps1
+
+  staging-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test isolated HTTPS staging
+        shell: pwsh
+        run: ./docker/tests/Test-StagingHttps.ps1

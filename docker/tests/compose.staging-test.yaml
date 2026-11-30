@@ -1,0 +1,33 @@
+services:
+  api:
+    ports: !reset []
+    environment:
+      RateLimiting__Auth__LoginPermitLimit: "1000"
+      RateLimiting__Auth__RegisterPermitLimit: "1000"
+      RateLimiting__Auth__VerifyEmailPermitLimit: "1000"
+      RateLimiting__Auth__ResendVerificationPermitLimit: "1000"
+      Email__Smtp__Host: mailpit
+      Email__Smtp__Port: "1025"
+      Email__Smtp__Username: ""
+      Email__Smtp__Password: ""
+      Email__Smtp__UseSsl: "false"
+      Observability__Otlp__Enabled: "false"
+
+  mailpit:
+    ports: !reset []
+    networks:
+      default: {}
+      edge: {}
+
+  caddy:
+    ports: !reset []
+    networks:
+      edge:
+        aliases:
+          - taskpilot.local
+
+networks:
+  edge:
+    ipam: !reset null
+    external: true
+    name: ${TASKPILOT_TEST_EDGE_NETWORK:?Set TASKPILOT_TEST_EDGE_NETWORK}
