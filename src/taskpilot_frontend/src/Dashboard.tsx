@@ -10,6 +10,8 @@ import type { Session, Task } from './api'
 type Props = {
   session: Session
   onSignOut: (message?: string) => void
+  onLogout: () => void
+  loggingOut: boolean
 }
 
 type Filter = 'all' | 'open' | 'done'
@@ -24,7 +26,7 @@ function localDate(date: Date): string {
   return `${date.getFullYear().toString().padStart(4, '0')}-${(date.getMonth() + 1).toString().padStart(2, '0')}-${date.getDate().toString().padStart(2, '0')}`
 }
 
-export function Dashboard({ session, onSignOut }: Props) {
+export function Dashboard({ session, onSignOut, onLogout, loggingOut }: Props) {
   const [tasks, setTasks] = useState<Task[]>([])
   const [loading, setLoading] = useState(true)
   const [hasLoaded, setHasLoaded] = useState(false)
@@ -236,13 +238,13 @@ export function Dashboard({ session, onSignOut }: Props) {
         <div className="sidebar-active"><LayoutGrid size={18} /><span>Visão geral</span><span className="sidebar-indicator" /></div>
         <div className="sidebar-spacer" />
         <div className="sidebar-note"><Sparkles size={17} /><p>Grandes coisas começam com pequenos passos.</p></div>
-        <div className="sidebar-account"><div className="avatar">U</div><div><strong>Minha conta</strong><small>Usuário #{session.userId}</small></div><button type="button" className="icon-button" onClick={() => onSignOut()} aria-label="Sair da conta" title="Sair"><LogOut size={18} /></button></div>
+        <div className="sidebar-account"><div className="avatar">U</div><div><strong>Minha conta</strong><small>Usuário #{session.userId}</small></div><button type="button" className="icon-button" onClick={onLogout} disabled={loggingOut} aria-label="Sair da conta" title="Sair"><LogOut size={18} /></button></div>
       </aside>
       <div className="main-column">
         <header className="topbar">
           <div className="mobile-brand brand"><span className="brand-icon"><Compass size={19} /></span><span>taskpilot<span className="brand-dot">.</span></span></div>
           <div className="breadcrumb"><span>Meu espaço</span><span className="breadcrumb-separator">/</span><strong>Visão geral</strong></div>
-          <div className="topbar-right"><span className="topbar-date">{today}</span><button className="mobile-logout icon-button" type="button" onClick={() => onSignOut()} aria-label="Sair da conta"><LogOut size={19} /></button></div>
+          <div className="topbar-right"><span className="topbar-date">{today}</span><button className="mobile-logout icon-button" type="button" onClick={onLogout} disabled={loggingOut} aria-label="Sair da conta"><LogOut size={19} /></button></div>
         </header>
         <main className="dashboard">
           <div className="dashboard-intro">

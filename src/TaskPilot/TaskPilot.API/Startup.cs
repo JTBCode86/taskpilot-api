@@ -79,6 +79,7 @@ namespace TaskPilot.API
             services.AddScoped<IEmailSender, SmtpEmailSender>();
             services.AddScoped<IPasswordHasher<User>, PasswordHasher<User>>();
             services.AddScoped<IAccountService, AccountService>();
+            services.AddScoped<IBrowserSessionService, BrowserSessionService>();
             services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
                 .AddJwtBearer(options =>
                 {
@@ -110,7 +111,18 @@ namespace TaskPilot.API
                             var user = await users.GetForAuthenticationByIdAsync(userId, context.HttpContext.RequestAborted);
                             var stamp = context.Principal.FindFirst(TokenService.PasswordStampClaim)?.Value;
                             if (!tokens.IsCurrent(user, stamp))
+                            {
                                 context.Fail("Token inválido.");
+                                return;
+                            }
+                            var sessionClaim = context.Principal.FindFirst(TokenService.SessionClaim);
+                            if (sessionClaim != null)
+                            {
+                                var sessions = context.HttpContext.RequestServices.GetRequiredService<IBrowserSessionRepository>();
+                                if (!Guid.TryParse(sessionClaim.Value, out var sessionId) ||
+                                    !await sessions.IsActiveAsync(sessionId, userId, DateTimeOffset.UtcNow, context.HttpContext.RequestAborted))
+                                    context.Fail("Sessão inválida.");
+                            }
                         }
                     };
                 });

@@ -64,6 +64,8 @@ export function AuthScreen({ notice, onLogin }: Props) {
         setError('A conta foi criada, mas o e-mail não foi enviado. Tente reenviar a confirmação.')
       } else if (reason instanceof ApiError && reason.status === 400) {
         setError('Confira os dados informados e tente novamente.')
+      } else if (reason instanceof ApiError && reason.status === 429) {
+        setError('Muitas tentativas. Aguarde um pouco antes de tentar novamente.')
       } else {
         setError('Não foi possível conectar. Verifique a API e tente novamente.')
       }

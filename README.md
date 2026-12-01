@@ -91,7 +91,7 @@ No exemplo simplificado, o navegador solicita as tarefas pela interface, e o pro
 
 ![Demonstração do TaskPilot](docs/demo.gif)
 
-A demonstração apresenta cadastro, login, gerenciamento de tarefas, criação, alteração e remoção de prazos, além dos filtros e da ordenação por prioridade e prazo. Os dados exibidos são fictícios.
+A demonstração apresenta cadastro e confirmação de e-mail, login, gerenciamento de tarefas e prazos, filtros e ordenação, além da restauração da sessão e do logout. Os dados exibidos são fictícios.
 
 ## ▶Como executar
 
@@ -182,7 +182,7 @@ Abra http://localhost:5173, crie uma conta e consulte o link enviado na caixa do
 
 A lista permite filtrar tarefas por status, prioridade e prazo (incluindo as atrasadas) e ordená-las por prazo ou prioridade. Por padrão, as tarefas mais recentes aparecem primeiro.
 
-A sessão fica somente na memória do navegador: atualizar ou fechar a página encerra o acesso local. O token também expira após 30 minutos; sair da interface remove o token local, mas não revoga tokens já emitidos no servidor. A interface utiliza um servidor de desenvolvimento, não uma configuração pronta para produção. Alterações no código da interface exigem reconstruir o container com o comando acima.
+A interface mantém o token de acesso em memória e restaura a sessão após recarregar ou reabrir o navegador. A sessão tem duração máxima absoluta de sete dias; o cookie de renovação é `HttpOnly`, `SameSite=Strict` e, em HTTPS, `Secure`. Fora de `Development`, a API exige HTTPS para esse fluxo. Ao sair, a sessão é revogada no servidor e seus tokens de acesso deixam de ser aceitos; trocar a senha também invalida a sessão. Se não for possível confirmar o logout, tente novamente. O endpoint `login` existente continua disponível para clientes externos e seus tokens não são vinculados a essa sessão. A interface de desenvolvimento utiliza um servidor próprio, não uma configuração pronta para produção. Alterações no código da interface exigem reconstruir o container com o comando acima.
 
 Para parar os serviços sem apagar o banco:
 
@@ -257,6 +257,10 @@ O cadastro (`POST /api/v1/auth/register`) retorna HTTP 202 e envia um link de co
 
 O token expira em 30 minutos. Cada usuário só pode consultar e concluir suas próprias tarefas; o `userId` opcional na criação deve corresponder ao token. Credenciais inválidas ou token ausente retornam 401; tentativas de acesso ao resumo ou criação para outro usuário retornam 403, e a conclusão de uma tarefa de outro usuário retorna 404. Alterar a chave JWT ou a senha invalida os tokens anteriores.
 
+O navegador usa `POST /api/v1/auth/browser-login`, `POST /api/v1/auth/refresh` e `POST /api/v1/auth/logout`, sempre na mesma origem, com o cabeçalho `X-TaskPilot-Session: 1` e `Origin` correspondente. O logout também envia o token de acesso como Bearer. O segredo do cookie é aleatório e somente seu hash é armazenado no banco; a renovação não estende o prazo de sete dias. Em HTTPS o cookie usa o prefixo `__Host-`. Os endpoints e exemplos para navegador pressupõem que o cliente mantenha o cookie entre requisições.
+
+Sessões expiradas e revogadas permanecem no banco; antes de uso prolongado ou em produção, planeje sua remoção periódica e monitore o crescimento da tabela.
+
 Use `PUT /api/v1/tasks/{taskId}` com `title`, `description` e `priorityLevel` (1 a 3) para editar: a resposta é HTTP 200 com o identificador atualizado. O campo opcional `dueDate` aceita uma data e hora ISO 8601; omiti-lo preserva o prazo, enquanto `null` o remove. A interface envia a data escolhida às 23:59:59.9999999 sem fuso e usa a data armazenada como data de calendário, inclusive para prazos criados por outros clientes. `DELETE /api/v1/tasks/{taskId}` exclui a tarefa e retorna HTTP 204. Tarefas inexistentes ou de outro usuário retornam 404 em ambas as operações; a exclusão também remove os vínculos de categorias da tarefa.
 
 O usuário de demonstração existente continua sem senha utilizável e suas tarefas são preservadas. A migração marca contas preexistentes como confirmadas para não bloquear usuários que não receberam um link. Para recuperar o acesso à conta de demonstração, com os containers em execução, use o comando administrativo local abaixo e digite a nova senha duas vezes. Ele exige acesso ao banco pelo Compose e não cria uma rota pública de recuperação:
@@ -321,7 +325,7 @@ Para alterar o esquema:
 2. Escreva SQL para uma única transação, sem `GO`, comandos `:sqlcmd`, `USE` ou comandos de controle de transação. Para objetos que exigem ser o primeiro comando do lote, como procedures, use SQL dinâmico com `EXEC(N'...')`. Não inclua operações que não possam ser revertidas pela transação.
 3. Pare a API com `docker compose stop api`, execute `docker compose up -d` e confira `docker compose logs db-init`. Cada migração é aplicada uma vez e registrada na mesma transação; falhas impedem a inicialização da API. Uma API que já esteja em execução não é interrompida automaticamente. Uma trava no banco serializa inicializadores concorrentes; caso dois processos tentem criar o banco vazio ao mesmo tempo, um deles pode precisar ser executado novamente.
 
-Os arquivos aplicados são identificados pelo nome e checksum SHA-256. A migração 0003 adiciona o estado e os campos de token de verificação; contas existentes são preservadas como confirmadas. Não edite, renomeie ou remova uma migração aplicada: crie outra para corrigir o esquema. O inicializador também recusa lacunas ou versões desconhecidas no histórico. Após uma falha, investigue os logs e corrija a migração ainda não aplicada antes de tentar novamente. As transações não substituem backups nem testes em uma cópia dos dados.
+Os arquivos aplicados são identificados pelo nome e checksum SHA-256. A migração 0003 adiciona o estado e os campos de token de verificação; contas existentes são preservadas como confirmadas. A migração 0004 cria a tabela de sessões do navegador. Não edite, renomeie ou remova uma migração aplicada: crie outra para corrigir o esquema. O inicializador também recusa lacunas ou versões desconhecidas no histórico. Após uma falha, investigue os logs e corrija a migração ainda não aplicada antes de tentar novamente. As transações não substituem backups nem testes em uma cópia dos dados.
 
 Os testes de migração usam um banco e volume Docker temporários isolados e os removem ao terminar. No Windows, com a política local permitindo executar scripts PowerShell:
 
@@ -389,7 +393,7 @@ Na análise de 30/11/2026, restaram 15 alertas altos no compilador TypeScript 7.
 | --- | --- | --- |
 | SQL Server em container | Dispensa a instalação local do banco e aproxima os ambientes de desenvolvimento. | Exige Docker, memória e arquitetura compatível. O volume mantém os dados e precisa de backup. |
 | Interface via servidor de desenvolvimento e proxy | Mantém a API na mesma origem do navegador sem liberar CORS globalmente; é prático localmente. | Não é uma configuração de hospedagem de produção. |
-| Token em memória | Reduz a persistência local do token. | Exige novo login ao atualizar ou fechar a página. Sair remove o token da interface, sem revogá-lo no servidor. |
+| Sessão do navegador | Restaura o acesso por até sete dias e permite revogação no logout. | O cookie de sessão exige proteção do navegador e HTTPS fora de desenvolvimento; clientes legados usam o login independente. |
 | Entity Framework Core e procedimentos armazenados | Permitem estudar as duas abordagens de acesso a dados. | Exigem manter lógica de acesso a dados em mais de um lugar e cuidar da compatibilidade das migrações. |
 
 ## 🧭Próximos passos e evoluções

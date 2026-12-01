@@ -10,6 +10,7 @@ namespace TaskPilot.Infrastructure.Data
         // Define as coleções de entidades do Domain
         public DbSet<Domain.Entities.Task> Tasks { get; set; }
         public DbSet<User> Users { get; set; }
+        public DbSet<BrowserSession> BrowserSessions { get; set; }
         public DbSet<TaskStatus> TaskStatuses { get; set; }
         public DbSet<TaskCategory> TaskCategories { get; set; }
         public DbSet<TaskCategoryMap> TaskCategoryMaps { get; set; }
@@ -34,6 +35,8 @@ namespace TaskPilot.Infrastructure.Data
             modelBuilder.Entity<User>()
                 .Property(user => user.EmailVerificationTokenHash)
                 .HasMaxLength(64);
+            modelBuilder.Entity<BrowserSession>().Property(session => session.TokenHash).HasMaxLength(64).IsUnicode(false).IsFixedLength();
+            modelBuilder.Entity<BrowserSession>().Property(session => session.PasswordStamp).HasMaxLength(128);
             modelBuilder.Entity<User>()
                 .HasIndex(user => user.EmailVerificationTokenHash)
                 .HasDatabaseName("UX_Users_EmailVerificationTokenHash")
