@@ -90,13 +90,29 @@ export async function resendVerification(email: string): Promise<void> {
 }
 
 export async function login(email: string, password: string): Promise<Session> {
-  const result = await request('/api/v1/auth/login', {
+  const result = await request('/api/v1/auth/browser-login', {
     method: 'POST',
-    headers: headers(),
+    headers: { ...headers(), 'X-TaskPilot-Session': '1' },
     body: JSON.stringify({ email, password }),
   })
   if (!isSession(result)) throw new Error('Resposta de autenticação inválida.')
   return result
+}
+
+export async function refreshSession(): Promise<Session> {
+  const result = await request('/api/v1/auth/refresh', {
+    method: 'POST',
+    headers: { 'X-TaskPilot-Session': '1' },
+  })
+  if (!isSession(result)) throw new Error('Resposta de autenticação inválida.')
+  return result
+}
+
+export async function logout(session: Session): Promise<void> {
+  await request('/api/v1/auth/logout', {
+    method: 'POST',
+    headers: { ...headers(session.accessToken), 'X-TaskPilot-Session': '1' },
+  })
 }
 
 export async function getTasks(session: Session, signal: AbortSignal): Promise<Task[]> {

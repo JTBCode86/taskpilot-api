@@ -13,6 +13,7 @@ namespace TaskPilot.API.Auth
         public const string Issuer = "TaskPilot";
         public const string Audience = "TaskPilot.Client";
         public const string PasswordStampClaim = "password_stamp";
+        public const string SessionClaim = "browser_session";
         private readonly byte[] _key;
 
         public TokenService(string signingKey)
@@ -24,17 +25,22 @@ namespace TaskPilot.API.Auth
 
         public SymmetricSecurityKey SigningKey => new SymmetricSecurityKey(_key);
 
-        public TokenResponse Create(User user)
+        public TokenResponse Create(User user, Guid? sessionId = null, DateTimeOffset? sessionExpiresAt = null)
         {
             var expires = DateTimeOffset.UtcNow.AddMinutes(30);
+            if (sessionExpiresAt.HasValue && sessionExpiresAt.Value < expires)
+                expires = sessionExpiresAt.Value;
+            var claims = new System.Collections.Generic.List<Claim>
+            {
+                new Claim(JwtRegisteredClaimNames.Sub, user.Id.ToString()),
+                new Claim(PasswordStampClaim, PasswordStamp(user.PasswordHash))
+            };
+            if (sessionId.HasValue)
+                claims.Add(new Claim(SessionClaim, sessionId.Value.ToString()));
             var token = new JwtSecurityToken(
                 issuer: Issuer,
                 audience: Audience,
-                claims: new[]
-                {
-                    new Claim(JwtRegisteredClaimNames.Sub, user.Id.ToString()),
-                    new Claim(PasswordStampClaim, PasswordStamp(user.PasswordHash))
-                },
+                claims: claims,
                 expires: expires.UtcDateTime,
                 signingCredentials: new SigningCredentials(SigningKey, SecurityAlgorithms.HmacSha256));
             return new TokenResponse(new JwtSecurityTokenHandler().WriteToken(token), user.Id, expires);
@@ -47,7 +53,7 @@ namespace TaskPilot.API.Auth
             return string.Equals(PasswordStamp(user.PasswordHash), stamp, StringComparison.Ordinal);
         }
 
-        private string PasswordStamp(string passwordHash)
+        public string PasswordStamp(string passwordHash)
         {
             using var hmac = new HMACSHA256(_key);
             return Convert.ToBase64String(hmac.ComputeHash(Encoding.UTF8.GetBytes("TaskPilot.PasswordStamp:" + passwordHash)));

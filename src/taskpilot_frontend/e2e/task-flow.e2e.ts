@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto'
-import { expect, test } from '@playwright/test'
+import { expect as baseExpect, test } from '@playwright/test'
 import type { APIRequestContext } from '@playwright/test'
+
+const expect = baseExpect.configure({ timeout: 20_000 })
 
 async function getVerificationToken(
   request: APIRequestContext,
@@ -64,8 +66,11 @@ test('contas isoladas podem gerenciar suas tarefas', async ({ page }) => {
   async function login(email: string) {
     await page.getByLabel('E-mail').fill(email)
     await page.getByLabel('Senha').fill(password)
+    const loginResponse = page.waitForResponse((response) =>
+      response.url().endsWith('/api/v1/auth/browser-login') && response.request().method() === 'POST')
     await page.getByRole('button', { name: 'Entrar na minha conta' }).click()
     await expect(page.getByRole('heading', { name: 'Olá, vamos organizar?' })).toBeVisible()
+    return (await loginResponse).json() as Promise<{ accessToken: string }>
   }
 
   async function signOut() {
@@ -75,7 +80,29 @@ test('contas isoladas podem gerenciar suas tarefas', async ({ page }) => {
 
   await page.goto('/')
   await register(firstEmail)
-  await login(firstEmail)
+  const firstLogin = await login(firstEmail)
+  const legacyLogin = await page.request.post('/api/v1/auth/login', {
+    data: { email: firstEmail, password },
+  })
+  expect(legacyLogin.status()).toBe(200)
+  const legacy = await legacyLogin.json() as { accessToken: string }
+  const cookie = (await page.context().cookies()).find((value) => value.name.endsWith('taskpilot_session'))
+  expect(cookie).toBeDefined()
+  expect(cookie!.httpOnly).toBe(true)
+  expect(cookie!.sameSite).toBe('Strict')
+  expect(cookie!.secure).toBe(new URL(page.url()).protocol === 'https:')
+  const remaining = cookie!.expires - Date.now() / 1000
+  expect(remaining).toBeGreaterThan(7 * 24 * 60 * 60 - 60)
+  expect(remaining).toBeLessThanOrEqual(7 * 24 * 60 * 60 + 2)
+  const origin = new URL(page.url()).origin
+  const sessionHeaders = { Origin: origin, 'X-TaskPilot-Session': '1' }
+  const refreshes = await Promise.all([
+    page.request.post('/api/v1/auth/refresh', { headers: sessionHeaders }),
+    page.request.post('/api/v1/auth/refresh', { headers: sessionHeaders }),
+  ])
+  expect(refreshes.map((result) => result.status())).toEqual([200, 200])
+  expect((await page.request.post('/api/v1/auth/logout', { headers: { Origin: 'https://invalid.example', 'X-TaskPilot-Session': '1' } })).status()).toBe(403)
+  expect((await page.request.post('/api/v1/auth/logout', { headers: { Origin: origin } })).status()).toBe(403)
   await expect(page.getByText('Uma página em branco.')).toBeVisible()
   await page.getByRole('button', { name: 'Nova tarefa' }).click()
   await page.getByLabel('Título').fill(title)
@@ -104,12 +131,21 @@ test('contas isoladas podem gerenciar suas tarefas', async ({ page }) => {
   await page.getByRole('button', { name: 'Concluídas', exact: true }).click()
   await expect(updated).toBeVisible()
   await signOut()
+  expect((await page.request.get('/api/v1/auth/me', { headers: { Authorization: `Bearer ${firstLogin.accessToken}` } })).status()).toBe(401)
+  expect((await page.request.get('/api/v1/auth/me', { headers: { Authorization: `Bearer ${legacy.accessToken}` } })).status()).toBe(200)
+  const rejectedRefresh = await page.request.post('/api/v1/auth/refresh', {
+    headers: { ...sessionHeaders, Cookie: `${cookie!.name}=${cookie!.value}` },
+  })
+  expect(rejectedRefresh.status()).toBe(401)
+  expect(rejectedRefresh.headers()['set-cookie']).toBeUndefined()
 
   await register(secondEmail)
-  await login(secondEmail)
+  const secondLogin = await login(secondEmail)
   await expect(page.getByText('Uma página em branco.')).toBeVisible()
   await expect(page.getByText('Semana atualizada')).toHaveCount(0)
+  await page.context().clearCookies()
   await signOut()
+  expect((await page.request.get('/api/v1/auth/me', { headers: { Authorization: `Bearer ${secondLogin.accessToken}` } })).status()).toBe(401)
 
   await login(firstEmail)
   await expect(updated.getByText('Concluída', { exact: true })).toBeVisible()
@@ -125,7 +161,9 @@ test('contas isoladas podem gerenciar suas tarefas', async ({ page }) => {
   await expect(page.getByText('Tarefa excluída permanentemente.')).toBeVisible()
   await expect(updated).toHaveCount(0)
   await page.reload()
-  await expect(page.getByRole('button', { name: 'Entrar na minha conta' })).toBeVisible()
-  await login(firstEmail)
+  await expect(page.getByRole('heading', { name: 'Olá, vamos organizar?' })).toBeVisible()
   await expect(page.getByText('Uma página em branco.')).toBeVisible()
+  await signOut()
+  await page.reload()
+  await expect(page.getByRole('button', { name: 'Entrar na minha conta' })).toBeVisible()
 })

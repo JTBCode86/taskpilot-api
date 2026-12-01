@@ -1,0 +1,10 @@
+CREATE TABLE dbo.BrowserSessions (
+    Id UNIQUEIDENTIFIER NOT NULL PRIMARY KEY,
+    UserId INT NOT NULL,
+    TokenHash CHAR(64) NOT NULL,
+    PasswordStamp NVARCHAR(128) NOT NULL,
+    ExpiresAtUtc DATETIMEOFFSET NOT NULL,
+    RevokedAtUtc DATETIMEOFFSET NULL,
+    CONSTRAINT FK_BrowserSessions_Users FOREIGN KEY (UserId) REFERENCES dbo.Users(Id) ON DELETE CASCADE,
+    CONSTRAINT UQ_BrowserSessions_TokenHash UNIQUE (TokenHash)
+);

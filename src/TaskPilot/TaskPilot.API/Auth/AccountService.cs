@@ -14,6 +14,7 @@ namespace TaskPilot.API.Auth
     {
         Task<int> RegisterAsync(RegisterRequest request, CancellationToken cancellationToken);
         Task<TokenResponse> LoginAsync(LoginRequest request, CancellationToken cancellationToken);
+        Task<User> AuthenticateAsync(LoginRequest request, CancellationToken cancellationToken);
         Task<bool> VerifyEmailAsync(string token, CancellationToken cancellationToken);
         System.Threading.Tasks.Task ResendVerificationAsync(string email, CancellationToken cancellationToken);
         Task<bool> ResetPasswordAsync(int userId, string password, CancellationToken cancellationToken);
@@ -72,6 +73,12 @@ namespace TaskPilot.API.Auth
 
         public async Task<TokenResponse> LoginAsync(LoginRequest request, CancellationToken cancellationToken)
         {
+            var user = await AuthenticateAsync(request, cancellationToken);
+            return user == null ? null : _tokens.Create(user);
+        }
+
+        public async Task<User> AuthenticateAsync(LoginRequest request, CancellationToken cancellationToken)
+        {
             var user = await _users.GetByEmailAsync(NormalizeEmail(request.Email), cancellationToken);
             var hash = user?.PasswordHash;
             if (string.IsNullOrEmpty(hash) || !Convert.TryFromBase64String(hash, new byte[hash.Length], out _))
@@ -81,7 +88,7 @@ namespace TaskPilot.API.Auth
                 return null;
             if (!user.EmailVerified)
                 throw new EmailNotVerifiedException();
-            return _tokens.Create(user);
+            return user;
         }
 
         public async Task<bool> VerifyEmailAsync(string token, CancellationToken cancellationToken)

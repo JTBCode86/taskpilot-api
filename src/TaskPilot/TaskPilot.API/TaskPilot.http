@@ -5,6 +5,7 @@
 @verificationToken = replace-with-token-from-mailpit
 @userId = replace-with-your-user-id
 @taskId = replace-with-your-task-id
+@browserOrigin = http://localhost:5000
 
 ### Verificar se a API está ativa (sem consultar dependências)
 GET {{baseUrl}}/health/live
@@ -42,6 +43,28 @@ Content-Type: application/json
   "email": "{{email}}",
   "password": "{{password}}"
 }
+
+### Login para navegador (mantenha os cookies entre requisições)
+POST {{baseUrl}}/api/v1/auth/browser-login
+Origin: {{browserOrigin}}
+X-TaskPilot-Session: 1
+Content-Type: application/json
+
+{
+  "email": "{{email}}",
+  "password": "{{password}}"
+}
+
+### Renovar sessão do navegador
+POST {{baseUrl}}/api/v1/auth/refresh
+Origin: {{browserOrigin}}
+X-TaskPilot-Session: 1
+
+### Revogar sessão do navegador
+POST {{baseUrl}}/api/v1/auth/logout
+Origin: {{browserOrigin}}
+X-TaskPilot-Session: 1
+Authorization: Bearer {{accessToken}}
 
 ### Solicitar novo link de confirmação
 POST {{baseUrl}}/api/v1/auth/resend-verification
